@@ -124,6 +124,7 @@ userinit(void)
   extern char _binary_initcode_start[], _binary_initcode_size[];
 
   p = allocproc();
+  p->priority = 5;
   
   initproc = p;
   if((p->pgdir = setupkvm()) == 0)
@@ -199,6 +200,7 @@ fork(void)
   np->sz = curproc->sz;
   np->parent = curproc;
   *np->tf = *curproc->tf;
+  np->priority = curproc->priority;
 
   // Clear %eax so that fork returns 0 in the child.
   np->tf->eax = 0;
@@ -542,10 +544,13 @@ setnice(int pid, int nice)
     struct proc *p;
     acquire(&ptable.lock);
 
-    /* ******************** */
-    /* * WRITE YOUR CODE    */
-    /* ******************** */
-
+    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+	    if(p->pid == pid){
+		    p->priority = nice;
+		    release(&ptable.lock);
+		    return 0;
+	    }
+    }
     release(&ptable.lock);
     return -1;
 }
@@ -556,10 +561,13 @@ getnice(int pid)
     struct proc *p;
     acquire(&ptable.lock);
     
-    /* ******************** */
-    /* * WRITE YOUR CODE    */
-    /* ******************** */
-
+    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+	    if(p->pid == pid){
+		    int nice = p->priority;
+		    release(&ptable.lock);
+		    return nice;
+	    }
+    }
     release(&ptable.lock);
     return -1;
 }
@@ -571,10 +579,33 @@ ps(void)
     acquire(&ptable.lock);
     cprintf("name\tpid\tppid\tmem\tprio\tstate\n");
 
-    /* ******************** */
-    /* * WRITE YOUR CODE    */
-    /* ******************** */
-
+    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+	    if(p->state == UNUSED)
+		    continue;
+	    int ppid = -1;
+	    
+	    if(p->parent)
+		    ppid = p->parent->pid;
+	    
+	    char *state = "";
+	    
+	    if(p->state == RUNNING)
+		    state = "RUNNING";
+	    
+	    else if(p->state == RUNNABLE)
+		    state = "RUNNABLE";
+	    
+	    else if(p->state == SLEEPING)
+		    state = "SLEEPING";
+	    
+	    cprintf("%s\t%d\t%d\t%d\t%d\t%s\n",
+			    p->name,
+			    p->pid,
+			    ppid,
+			    p->sz,
+			    p->priority,
+			    state);
+    }
     release(&ptable.lock);
     return;
 }
