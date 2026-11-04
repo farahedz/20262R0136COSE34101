@@ -88,6 +88,19 @@ ready_remove(struct proc *p)
 	panic("ready process missing");
 }
 
+static struct proc*
+select_next_proc(struct proc *current)
+{
+	struct proc *best = 0;
+	if(current && current->state == RUNNING)
+		best = current;
+	if(ready_count > 0){
+		if(best == 0 ||
+				higher_priority(readyq[0], best))
+			best = readyq[0];
+	}
+	return best;
+}
 static struct proc *initproc;
 
 int nextpid = 1;
@@ -261,7 +274,9 @@ fork(void)
   int i, pid;
   struct proc *np;
   struct proc *curproc = myproc();
-
+  struct proc *before, *after;
+  int need_yield = 0;
+  
   // Allocate process.
   if((np = allocproc()) == 0){
     return -1;
@@ -298,11 +313,18 @@ fork(void)
 
   acquire(&ptable.lock);
 
+  before = select_next_proc(curproc);
   np->state = RUNNABLE;
   ready_enqueue(np);
+  after = select_next_proc(curproc);
+  
+  if(before != after && after != curproc)
+	  need_yield = 1;
 
   release(&ptable.lock);
-
+  
+  if(need_yield)
+	  yield();
   return pid;
 }
 
@@ -629,7 +651,12 @@ setnice(int pid, int nice)
     return -1;
 
   struct proc *p;
+  struct proc *curproc = myproc();
+  struct proc *before, *after;
+  int need_yield = 0;
+  
   acquire(&ptable.lock);
+  before = select_next_proc(curproc);
   for( p = ptable.proc; p < &ptable.proc[NPROC]; p++){
     if(p->pid==pid){
 	    if(p->state == RUNNABLE)
@@ -638,7 +665,16 @@ setnice(int pid, int nice)
 
       if(p->state == RUNNABLE)
 	      ready_enqueue(p);
+      after = select_next_proc(curproc);
+      
+      if(curproc &&
+		      curproc->state == RUNNING &&
+		      before != after &&
+		      after != curproc)
+	      need_yield = 1;
       release(&ptable.lock);
+      if(need_yield)
+	      yield();
       return 0;
     }
   }
