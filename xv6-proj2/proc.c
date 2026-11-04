@@ -12,7 +12,7 @@ struct {
   struct proc proc[NPROC];
 } ptable;
 
-// r2
+// r2, to compare priorities of 2 processes, 
 static struct proc *readyq[NPROC];
 static int ready_count = 0;
 
@@ -24,7 +24,7 @@ higher_priority(struct proc *a, struct proc *b)
 	
 	return a->pid > b->pid;
 }
-
+//r2, to insert RUNNABLE process into ready queue, 
 static void
 ready_enqueue(struct proc *p)
 {
@@ -50,7 +50,7 @@ ready_enqueue(struct proc *p)
 	readyq[i] = p;
 	ready_count++;
 }
-	
+//r2, remove first process from ready queue	
 static struct proc*
 ready_dequeue(void)
 {
@@ -70,7 +70,7 @@ ready_dequeue(void)
 	
 	return p;
 }
-
+//r2, remove a specific process from ready queue
 static void
 ready_remove(struct proc *p)
 {
@@ -87,6 +87,7 @@ ready_remove(struct proc *p)
 	}
 	panic("ready process missing");
 }
+//r3, process with lowest nice value has highest priority 
 
 static struct proc*
 select_next_proc(struct proc *current)
@@ -293,7 +294,7 @@ fork(void)
   np->parent = curproc;
   *np->tf = *curproc->tf;
   
-  //R1
+  //r1, to set priority of newly created child process using its parent's priority
   if(curproc->priority >= 15)
 	  np->priority = curproc->priority / 2;
   else
@@ -439,6 +440,7 @@ scheduler(void)
 
     // Loop over process table looking for process to run.
     acquire(&ptable.lock);
+//r2, select next process ferom sorted ready queue
     p = ready_dequeue();
 
       // Switch to chosen process.  It is the process's job
