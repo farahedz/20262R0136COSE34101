@@ -38,6 +38,10 @@ kinit1(void *vstart, void *vend)
 {
   initlock(&kmem.lock, "kmem");
   kmem.use_lock = 0;
+  
+  memset(pmem.refcount, 0, sizeof(pmem.refcount));
+  pmem.num_free_pages = 0;
+  
   freerange(vstart, vend);
 }
 
@@ -46,8 +50,6 @@ kinit2(void *vstart, void *vend)
 {
   freerange(vstart, vend);
   kmem.use_lock = 1;
-  memset(&pmem.refcount, 0, sizeof(uint) * (PHYSTOP >> PGSHIFT));
-  pmem.num_free_pages = 0;
 }
 
 void
@@ -55,8 +57,10 @@ freerange(void *vstart, void *vend)
 {
   char *p;
   p = (char*)PGROUNDUP((uint)vstart);
-  for(; p + PGSIZE <= (char*)vend; p += PGSIZE)
-    kfree(p);
+  for(; p + PGSIZE <= (char*)vend; p += PGSIZE){
+	  inc_refcount(V2P(p));
+	  kfree(p);
+  }
 }
 //PAGEBREAK: 21
 // Free the page of physical memory pointed at by v,
@@ -67,15 +71,28 @@ void
 kfree(char *v)
 {
   struct run *r;
+  uint pa;
 
   if((uint)v % PGSIZE || v < end || V2P(v) >= PHYSTOP)
     panic("kfree");
 
-  // Fill with junk to catch dangling refs.
-  memset(v, 1, PGSIZE);
+  pa = V2P(v);
 
   if(kmem.use_lock)
     acquire(&kmem.lock);
+
+  dec_refcount(pa);
+
+  if(pmem.refcount[pa >> PGSHIFT] != 0){
+    if(kmem.use_lock)
+      release(&kmem.lock);
+
+    return;
+  }
+
+  // Fill with junk to catch dangling refs.
+  memset(v, 1, PGSIZE);
+
   r = (struct run*)v;
   r->next = kmem.freelist;
   kmem.freelist = r;
@@ -97,13 +114,17 @@ kalloc(void)
   if(kmem.use_lock)
     acquire(&kmem.lock);
   r = kmem.freelist;
-  if(r)
+  if(r){
     kmem.freelist = r->next;
-
-  pmem.num_free_pages--;
+    pmem.num_free_pages--;
+  }
 
   if(kmem.use_lock)
     release(&kmem.lock);
+  
+  if(r)
+	  inc_refcount(V2P((char*)r));
+
   return (char*)r;
 }
 
@@ -116,17 +137,34 @@ freemem(void)
 uint
 get_refcount(uint pa)
 {
-  return 0;
+	uint count;
+	
+	if(kmem.use_lock)
+		acquire(&kmem.lock);
+	count = pmem.refcount[pa >> PGSHIFT];
+	
+	if(kmem.use_lock)
+		release(&kmem.lock);
+	
+	return count;
 }
 
 void
 inc_refcount(uint pa)
 {
-  return;
+	if(kmem.use_lock)
+		acquire(&kmem.lock);
+	pmem.refcount[pa >> PGSHIFT]++;
+	
+	if(kmem.use_lock)
+		release(&kmem.lock);
 }
 
 void  
 dec_refcount(uint pa)
 {
-  return;
+	if(pmem.refcount[pa >> PGSHIFT] == 0)
+		panic("dec_refcount");
+	
+	pmem.refcount[pa >> PGSHIFT]--;
 }
