@@ -48,8 +48,17 @@ trap(struct trapframe *tf)
 
   switch(tf->trapno){
   case T_PGFLT:
-    page_fault();
-    break;
+	  if((tf->err & 0x3) == 0x3 &&
+			  myproc() != 0 &&
+			  page_fault() == 0)
+		  break;
+	  if(myproc() == 0 || (tf->cs & 3) == 0)
+		  panic("kernel page fault");
+	  
+	  myproc()->killed = 1;
+	  
+	  break;
+
   case T_IRQ0 + IRQ_TIMER:
     if(cpuid() == 0){
       acquire(&tickslock);

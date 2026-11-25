@@ -373,6 +373,64 @@ uva2ka(pde_t *pgdir, char *uva)
   return (char*)P2V(PTE_ADDR(*pte));
 }
 
+// Resolve a copy-on-write page.
+static int
+cow_resolve(pde_t *pgdir, uint va)
+{
+  pte_t *pte;
+  uint pa, flags, count;
+  char *mem;
+
+  va = PGROUNDDOWN(va);
+
+  if(va >= KERNBASE)
+    return -1;
+
+  pte = walkpgdir(pgdir, (void*)va, 0);
+
+  if(pte == 0)
+    return -1;
+
+  if(!(*pte & PTE_P) || !(*pte & PTE_U))
+    return -1;
+
+  if(!(*pte & PTE_COW) || (*pte & PTE_W))
+    return -1;
+
+  pa = PTE_ADDR(*pte);
+  flags = PTE_FLAGS(*pte);
+  count = get_refcount(pa);
+
+  if(count == 0)
+    return -1;
+
+  if(count > 1){
+
+    mem = kalloc();
+
+    if(mem == 0)
+      return -1;
+
+    memmove(mem, (char*)P2V(pa), PGSIZE);
+
+    *pte = V2P(mem) | ((flags | PTE_W) & ~PTE_COW);
+
+    if(myproc() && myproc()->pgdir == pgdir)
+      lcr3(V2P(pgdir));
+
+    kfree((char*)P2V(pa));
+
+  } else {
+
+    *pte = pa | ((flags | PTE_W) & ~PTE_COW);
+
+    if(myproc() && myproc()->pgdir == pgdir)
+      lcr3(V2P(pgdir));
+  }
+
+  return 0;
+}
+
 // Copy len bytes from p to user address va in page table pgdir.
 // Most useful when pgdir is not the current page table.
 // uva2ka ensures this only works for PTE_U pages.
@@ -399,16 +457,22 @@ copyout(pde_t *pgdir, uint va, void *p, uint len)
   return 0;
 }
 
-void
+int
 page_fault(void)
 {
-  uint va = rcr2();
-  if(va < 0) {
-    panic("Invalid access");
-    return;
-  }
-  
-  return;
+  struct proc *p;
+  uint va;
+
+  p = myproc();
+  va = rcr2();
+
+  if(p == 0)
+    return -1;
+
+  if(va >= p->sz || va >= KERNBASE)
+    return -1;
+
+  return cow_resolve(p->pgdir, va);
 }
 
 //PAGEBREAK!
