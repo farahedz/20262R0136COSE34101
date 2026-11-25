@@ -440,20 +440,43 @@ copyout(pde_t *pgdir, uint va, void *p, uint len)
   char *buf, *pa0;
   uint n, va0;
 
+  pte_t *pte;
+
   buf = (char*)p;
   while(len > 0){
     va0 = (uint)PGROUNDDOWN(va);
+
+    
+    if(va0 >= KERNBASE)
+      return -1;
+
+    pte = walkpgdir(pgdir, (void*)va0, 0);
+
+    if(pte == 0 || !(*pte & PTE_P) || !(*pte & PTE_U))
+      return -1;
+
+    if(*pte & PTE_COW){
+      if(cow_resolve(pgdir, va0) < 0)
+        return -1;
+    } else if(!(*pte & PTE_W)){
+      return -1;
+    }
+
     pa0 = uva2ka(pgdir, (char*)va0);
+
     if(pa0 == 0)
       return -1;
+
     n = PGSIZE - (va - va0);
     if(n > len)
       n = len;
+
     memmove(pa0 + (va - va0), buf, n);
     len -= n;
     buf += n;
     va = va0 + PGSIZE;
   }
+
   return 0;
 }
 
