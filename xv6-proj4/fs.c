@@ -406,6 +406,8 @@ bmap(struct inode *ip, uint bn)
     bp = bread(ip->dev, addr);
     a = (uint*)bp->data;
 
+// select the first-level indirect block
+
     if((addr = a[bn / NINDIRECT]) == 0){
       a[bn / NINDIRECT] = addr = balloc(ip->dev);
       log_write(bp);
@@ -415,6 +417,8 @@ bmap(struct inode *ip, uint bn)
 
     bp = bread(ip->dev, addr);
     a = (uint*)bp->data;
+
+// select the actual data block within the indirect block
 
     if((addr = a[bn % NINDIRECT]) == 0){
       a[bn % NINDIRECT] = addr = balloc(ip->dev);
@@ -434,6 +438,9 @@ bmap(struct inode *ip, uint bn)
 // and has no in-memory reference to it (is
 // not an open file or current directory).
 static void
+
+// free data blocks before freeing their indirect pointer blocks
+
 itrunc(struct inode *ip)
 {
   int i, j;
